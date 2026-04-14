@@ -457,16 +457,54 @@ def auth_init(
             emit(ctx, "auth.init", {"cancelled": True})
             return
 
+    # ── Visual helpers ──
+    STEP_PENDING = "[dim]  {icon}  Step {n}/4  {title}[/dim]"
+    STEP_ACTIVE  = "[bold cyan]  {icon}  Step {n}/4[/bold cyan]  [bold]{title}[/bold]"
+    STEP_DONE    = "[green]  {icon}  Step {n}/4  {title}[/green]"
+    ICONS = {1: "~", 2: "~", 3: "~", 4: "~"}
+    TITLES = {
+        1: "Choose environment",
+        2: "Get your API keys",
+        3: "Enter credentials",
+        4: "Verify connection",
+    }
+
+    def step_bar(active: int, done_up_to: int = 0) -> str:
+        """Render a 4-step progress indicator."""
+        lines = []
+        for i in range(1, 5):
+            icon = ICONS[i]
+            title = TITLES[i]
+            if i < active and i <= done_up_to:
+                lines.append(STEP_DONE.format(icon="[green]OK[/green]", n=i, title=title))
+            elif i == active:
+                lines.append(STEP_ACTIVE.format(icon=">>", n=i, title=title))
+            else:
+                lines.append(STEP_PENDING.format(icon="  ", n=i, title=title))
+        return "\n".join(lines)
+
+    def progress_dots(step: int) -> str:
+        filled = step
+        empty = 4 - step
+        return (
+            "  [bold cyan]" + ("====" * filled) + "[/bold cyan]"
+            + "[dim]" + ("----" * empty) + "[/dim]"
+        )
+
     # ── Banner ──
     if not json_mode:
         console.print()
         console.print(Panel(
             Text.from_markup(
-                "[bold cyan]morning-cli[/bold cyan] setup wizard\n"
-                "[dim]Connect your morning account in 4 steps[/dim]"
+                "\n"
+                "       [bold cyan]morning-cli[/bold cyan]\n"
+                "       [dim]setup wizard[/dim]\n"
+                "\n"
+                "       Connect your morning account.\n"
+                "       You'll be up and running in under a minute.\n"
             ),
             border_style="cyan",
-            padding=(1, 4),
+            padding=(0, 4),
         ))
 
     # ── Step 1: environment ──
@@ -478,10 +516,20 @@ def auth_init(
                 GreenInvoiceError("--env is required in --non-interactive mode"),
             ))
         say()
-        console.print("  [bold]Step 1/4[/bold] [dim]—[/dim] Choose environment\n")
-        console.print("    [green][1][/green]  sandbox     [dim]— recommended, safe, no real money[/dim]")
-        console.print("    [yellow][2][/yellow]  production  [dim]— live business data[/dim]")
+        console.print(step_bar(active=1))
+        console.print(progress_dots(0))
         say()
+        console.print(Panel(
+            Text.from_markup(
+                "[bold]Where do you want to connect?[/bold]\n\n"
+                "  [green bold][1][/green bold]  sandbox      "
+                "[dim]Safe testing environment, no real money[/dim]\n"
+                "  [yellow bold][2][/yellow bold]  production   "
+                "[dim]Live business data[/dim]"
+            ),
+            border_style="cyan",
+            padding=(1, 3),
+        ))
         choice = click.prompt(
             "  Enter 1 or 2",
             type=click.Choice(["1", "2"], case_sensitive=False),
@@ -492,37 +540,58 @@ def auth_init(
 
     base_url = ENVIRONMENTS[env]
     dashboard_url = auth_core.DASHBOARD_URLS[env]
-    env_label = (
-        "[green]sandbox[/green]" if env == "sandbox"
-        else "[yellow]production[/yellow]"
+    env_badge = (
+        "[black on green] SANDBOX [/black on green]"
+        if env == "sandbox"
+        else "[black on yellow] PRODUCTION [/black on yellow]"
     )
 
     if not json_mode:
-        console.print(f"\n  Selected: {env_label}\n")
+        console.print(f"\n  {env_badge}\n")
 
     # ── Step 2: point the user to the right page ──
     say()
-    console.print(f"  [bold]Step 2/4[/bold] [dim]—[/dim] Get your API keys ({env})\n")
-    console.print("  Open this URL in your browser and log in:\n")
-    console.print(f"  [bold blue underline]{dashboard_url}[/bold blue underline]\n")
-    console.print("  Navigate to: [bold]Settings > Advanced > Developers[/bold]")
-    console.print("  Click [bold]\"Create API Key\"[/bold].")
-    console.print("  You will see an [bold]ID[/bold] and a [bold]Secret[/bold] — "
-                   "the Secret is shown [underline]once[/underline].\n")
+    console.print(step_bar(active=2, done_up_to=1))
+    console.print(progress_dots(1))
+    say()
+    console.print(Panel(
+        Text.from_markup(
+            "[bold]Open this URL and create an API key:[/bold]\n\n"
+            f"  [bold blue underline]{dashboard_url}[/bold blue underline]\n\n"
+            "  [dim]Settings > Advanced > Developers >[/dim] "
+            "[bold]Create API Key[/bold]\n\n"
+            "  You'll get an [bold]ID[/bold] and a [bold]Secret[/bold].\n"
+            "  [yellow]The Secret is shown only once[/yellow] — copy it now."
+        ),
+        title="[bold blue]Open in browser[/bold blue]",
+        border_style="blue",
+        padding=(1, 3),
+    ))
 
     if not (id_opt and secret_opt):
-        click.prompt("  Press Enter when ready", default="", show_default=False)
+        click.prompt("  Press Enter when you have your keys", default="", show_default=False)
 
     # ── Step 3: collect credentials ──
     say()
-    console.print("  [bold]Step 3/4[/bold] [dim]—[/dim] Enter your credentials\n")
-
-    if not (id_opt and secret_opt):
-        console.print("  [dim]Tip: The Secret is hidden as you type — this is normal.[/dim]")
-        console.print("  [dim]Credentials are saved locally with 0600 permissions.[/dim]\n")
+    console.print(step_bar(active=3, done_up_to=2))
+    console.print(progress_dots(2))
+    say()
 
     api_key_id = id_opt
     api_key_secret = secret_opt
+
+    if not (id_opt and secret_opt):
+        console.print(Panel(
+            Text.from_markup(
+                "[bold]Paste your credentials below[/bold]\n\n"
+                "  [dim]The Secret is hidden as you type — this is normal.[/dim]\n"
+                "  [dim]Your keys are saved locally (mode 0600) and never logged.[/dim]"
+            ),
+            title="[bold magenta]Credentials[/bold magenta]",
+            border_style="magenta",
+            padding=(1, 3),
+        ))
+
     if api_key_id is None:
         if non_interactive:
             ctx.exit(emit_error(
@@ -546,7 +615,10 @@ def auth_init(
 
     # ── Step 4: verify live ──
     say()
-    console.print("  [bold]Step 4/4[/bold] [dim]—[/dim] Verifying...\n")
+    console.print(step_bar(active=4, done_up_to=3))
+    console.print(progress_dots(3))
+    say()
+    console.print("  [bold cyan]Connecting to morning API...[/bold cyan]")
 
     try:
         info = auth_core.verify_credentials(
@@ -557,13 +629,24 @@ def auth_init(
     except GreenInvoiceAPIError as exc:
         code = emit_error(ctx, "auth.init", exc)
         say()
-        console.print("  [red bold]Verification failed[/red bold] — credentials NOT saved.\n")
-        if exc.http_status == 401:
-            console.print("  [dim]Double-check the ID and Secret.[/dim]")
-            console.print("  [dim]Secrets are shown only once — you may need to create a new key.[/dim]")
-        elif exc.http_status == 403:
-            console.print("  [dim]Your morning subscription may not include the API module.[/dim]")
-            console.print("  [dim]Check your plan — 'Best' and above typically include it.[/dim]")
+        console.print(Panel(
+            Text.from_markup(
+                "[red bold]Verification failed[/red bold]\n\n"
+                "  Credentials were NOT saved.\n"
+                + (
+                    "\n  [dim]Double-check the ID and Secret.\n"
+                    "  Secrets are shown only once — you may need to create a new key.[/dim]"
+                    if exc.http_status == 401
+                    else "\n  [dim]Your morning subscription may not include the API module.\n"
+                    "  Check your plan — 'Best' and above typically include it.[/dim]"
+                    if exc.http_status == 403
+                    else ""
+                )
+            ),
+            title="[red]Error[/red]",
+            border_style="red",
+            padding=(1, 3),
+        ))
         ctx.exit(code)
     except Exception as exc:  # noqa: BLE001
         ctx.exit(emit_error(ctx, "auth.init", exc))
@@ -607,17 +690,28 @@ def auth_init(
         )
         return
 
+    console.print(step_bar(active=5, done_up_to=4))
+    console.print(progress_dots(4))
+    say()
+
     biz_name = info.get("business_name") or "—"
     console.print(Panel(
         Text.from_markup(
-            f"[green bold]Connected successfully![/green bold]\n\n"
-            f"  [bold]Business:[/bold]  {biz_name}\n"
-            f"  [bold]Env:[/bold]       {env}\n"
-            f"  [bold]Saved to:[/bold]  [dim]{written_path}[/dim]\n\n"
-            f"[dim]Try these commands:[/dim]\n"
-            f"  [cyan]morning-cli[/cyan] business current\n"
-            f"  [cyan]morning-cli[/cyan] --json document types\n"
-            f"  [cyan]morning-cli[/cyan]                    [dim]# interactive REPL[/dim]"
+            "\n"
+            f"  [green bold]Connected successfully![/green bold]\n"
+            "\n"
+            f"  [bold]Business[/bold]   {biz_name}\n"
+            f"  [bold]Env[/bold]        {env_badge}\n"
+            f"  [bold]Saved to[/bold]   [dim]{written_path}[/dim]\n"
+            "\n"
+            "  [dim]Get started:[/dim]\n"
+            "\n"
+            "  [cyan]morning-cli[/cyan] business current     "
+            "[dim]View your business[/dim]\n"
+            "  [cyan]morning-cli[/cyan] --json document types "
+            "[dim]List document types[/dim]\n"
+            "  [cyan]morning-cli[/cyan]                       "
+            "[dim]Interactive REPL[/dim]\n"
         ),
         title="[bold green]All set[/bold green]",
         border_style="green",

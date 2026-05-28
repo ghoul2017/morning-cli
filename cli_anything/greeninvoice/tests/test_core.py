@@ -21,6 +21,11 @@ from cli_anything.greeninvoice.core import partners as partners_core
 from cli_anything.greeninvoice.core import session as session_core
 from cli_anything.greeninvoice.core import tools as tools_core
 from cli_anything.greeninvoice.greeninvoice_cli import load_payload
+from cli_anything.greeninvoice.utils.formatters import (
+    format_csv,
+    format_success,
+    format_yaml,
+)
 from cli_anything.greeninvoice.utils.greeninvoice_backend import (
     CredentialsNotFoundError,
     GreenInvoiceAPIError,
@@ -28,6 +33,41 @@ from cli_anything.greeninvoice.utils.greeninvoice_backend import (
     GreenInvoiceError,
     find_credentials,
 )
+
+
+# =============================================================================
+# Output formatters
+# =============================================================================
+
+
+class TestOutputFormatters:
+    def test_json_success_keeps_existing_envelope(self):
+        text = format_success("client.search", {"items": []}, "json")
+
+        assert json.loads(text) == {
+            "ok": True,
+            "op": "client.search",
+            "data": {"items": []},
+        }
+
+    def test_csv_formats_list_of_dicts_and_escapes_values(self):
+        text = format_csv([
+            {"name": "Alice", "note": "needs, quote"},
+            {"name": "Bob", "note": 'says "hi"'},
+        ])
+
+        assert text.splitlines() == [
+            "name,note",
+            'Alice,"needs, quote"',
+            'Bob,"says ""hi"""',
+        ]
+
+    def test_yaml_formats_nested_data_without_extra_dependency(self):
+        text = format_yaml({"ok": True, "items": [{"name": "Alice", "active": False}]})
+
+        assert "ok: true" in text
+        assert "- name: Alice" in text
+        assert "  active: false" in text
 
 
 # -----------------------------------------------------------------------------

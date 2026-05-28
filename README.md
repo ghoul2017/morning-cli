@@ -47,6 +47,7 @@ morning-cli
 morning-cli --json business current
 morning-cli --json document types --lang he
 morning-cli --json client search
+morning-cli --output-format csv client search
 ```
 
 <details>
@@ -150,6 +151,9 @@ Every `--json` command returns a consistent envelope:
 ```json
 {"ok": true, "op": "document.create", "data": {"id": "...", "number": 12345}}
 ```
+
+Successful output can also be formatted with `--output-format table|csv|yaml|json`.
+The default is `json` when `--json` is used, and `table` otherwise.
 
 Errors include the morning `errorCode` and Hebrew `errorMessage`:
 

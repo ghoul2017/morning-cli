@@ -41,6 +41,7 @@ from cli_anything.greeninvoice.utils.greeninvoice_backend import (
     GreenInvoiceBackend,
     GreenInvoiceError,
 )
+from cli_anything.greeninvoice.utils.formatters import format_success
 from cli_anything.greeninvoice.utils.repl_skin import ReplSkin
 
 SOFTWARE_NAME = "morning-cli"
@@ -54,9 +55,15 @@ JANGOAI_CREDIT = "Built by JangoAI · https://jango-ai.com"
 class CLIContext:
     """Ambient state shared by all commands."""
 
-    def __init__(self, json_mode: bool, env: str | None) -> None:
+    def __init__(
+        self,
+        json_mode: bool,
+        env: str | None,
+        output_format: str | None = None,
+    ) -> None:
         self.json_mode = json_mode
         self.env = env
+        self.output_format = output_format or ("json" if json_mode else "table")
         self.session: dict[str, Any] = session_core.load_session()
         if env:
             self.session["env"] = env
@@ -76,6 +83,7 @@ def _as_cli_context(ctx: click.Context) -> CLIContext:
         cli_ctx = CLIContext(
             json_mode=obj.get("json_mode", False),
             env=obj.get("env"),
+            output_format=obj.get("output_format"),
         )
         obj["cli"] = cli_ctx
     return cli_ctx
@@ -84,13 +92,8 @@ def _as_cli_context(ctx: click.Context) -> CLIContext:
 def emit(ctx: click.Context, op: str, data: Any) -> None:
     """Print a successful result in the correct output mode."""
     cli_ctx = _as_cli_context(ctx)
-    if cli_ctx.json_mode:
-        click.echo(
-            json.dumps({"ok": True, "op": op, "data": data}, ensure_ascii=False, indent=2)
-        )
-    else:
-        cli_ctx.skin.status("op", op)
-        click.echo(json.dumps(data, ensure_ascii=False, indent=2))
+    output = format_success(op, data, cli_ctx.output_format)
+    click.echo(output, nl=not output.endswith("\n"))
 
 
 def emit_error(
@@ -114,7 +117,7 @@ def emit_error(
         payload = {"code": None, "message": f"{type(exc).__name__}: {exc}", "http_status": None}
         exit_code = 1
 
-    if cli_ctx.json_mode:
+    if cli_ctx.json_mode or cli_ctx.output_format == "json":
         click.echo(
             json.dumps({"ok": False, "op": op, "error": payload}, ensure_ascii=False, indent=2),
             err=True,
@@ -168,6 +171,12 @@ def load_payload(data: str | None, file: Path | None) -> dict:
 )
 @click.option("--json", "json_mode", is_flag=True, help="Machine-readable JSON envelopes.")
 @click.option(
+    "--output-format",
+    type=click.Choice(["table", "csv", "yaml", "json"], case_sensitive=False),
+    default=None,
+    help="Format successful output. Defaults to json with --json, otherwise table.",
+)
+@click.option(
     "--env",
     type=click.Choice(["production", "sandbox"], case_sensitive=False),
     default=None,
@@ -175,7 +184,12 @@ def load_payload(data: str | None, file: Path | None) -> dict:
 )
 @click.version_option(__version__, prog_name="morning-cli")
 @click.pass_context
-def cli(ctx: click.Context, json_mode: bool, env: str | None) -> None:
+def cli(
+    ctx: click.Context,
+    json_mode: bool,
+    output_format: str | None,
+    env: str | None,
+) -> None:
     """morning-cli — agent-native CLI for the morning invoicing REST API.
 
     Built by JangoAI (https://jango-ai.com) using the cli-anything methodology.
@@ -183,6 +197,7 @@ def cli(ctx: click.Context, json_mode: bool, env: str | None) -> None:
     """
     ctx.ensure_object(dict)
     ctx.obj["json_mode"] = json_mode
+    ctx.obj["output_format"] = output_format
     ctx.obj["env"] = env
     if ctx.invoked_subcommand is None:
         ctx.invoke(repl)
@@ -241,6 +256,7 @@ def repl(ctx: click.Context) -> None:
                 sub_ctx.ensure_object(dict)
                 sub_ctx.obj["cli"] = cli_ctx  # reuse same session + skin
                 sub_ctx.obj["json_mode"] = cli_ctx.json_mode
+                sub_ctx.obj["output_format"] = cli_ctx.output_format
                 sub_ctx.obj["env"] = cli_ctx.env
                 cli.invoke(sub_ctx)
         except click.exceptions.Exit:
